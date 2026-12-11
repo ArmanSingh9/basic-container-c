@@ -32,7 +32,9 @@ header{background:rgba(10,12,16,0.95);border-bottom:1px solid var(--border);back
 .badge{padding:4px 10px;border-radius:20px;font-size:11px;font-weight:600;font-family:'JetBrains Mono',monospace;}
 .badge-green{background:rgba(57,211,83,0.12);color:var(--green);border:1px solid rgba(57,211,83,0.25);}
 .badge-cyan{background:rgba(88,215,250,0.12);color:var(--cyan);border:1px solid rgba(88,215,250,0.25);}
+.badge-red{background:rgba(248,81,73,0.15);color:var(--red);border:1px solid rgba(248,81,73,0.3);}
 .status-dot{width:8px;height:8px;border-radius:50%;background:var(--green);box-shadow:0 0 8px var(--green);animation:pulse 2s infinite;}
+.status-dot.offline{background:var(--red);box-shadow:0 0 8px var(--red);animation:none;}
 @keyframes pulse{0%,100%{opacity:1;}50%{opacity:0.4;}}
 
 /* ── Main grid ── */
@@ -383,20 +385,31 @@ async function copyOutput() {
 }
 
 async function checkStatus() {
+  const badge = document.getElementById('statusBadge');
+  const dot = document.getElementById('statusDot');
+  const controller = new AbortController();
+  const timer = setTimeout(() => controller.abort(), 4000);
+
   try {
-    const res = await fetch('/api/status');
-    await res.json();
-    document.getElementById('statusBadge').textContent = '● Connected';
-    document.getElementById('statusBadge').className = 'badge badge-green';
+    const res = await fetch('/api/status', { signal: controller.signal, cache: 'no-store' });
+    if (!res.ok) throw new Error('HTTP ' + res.status);
+    const data = await res.json();
+    badge.textContent = '● Connected';
+    badge.className = 'badge badge-green';
+    badge.title = 'Platform: ' + (data.platform || 'unknown') + ' | Uptime: ' + Math.floor(data.uptime || 0) + 's';
+    dot.classList.remove('offline');
   } catch {
-    document.getElementById('statusBadge').textContent = '● Offline';
-    document.getElementById('statusBadge').className = 'badge';
-    document.getElementById('statusBadge').style.cssText = 'background:rgba(248,81,73,0.15);color:var(--red);border:1px solid rgba(248,81,73,0.3);';
-    document.getElementById('statusDot').style.background = 'var(--red)';
+    badge.textContent = '● Offline';
+    badge.className = 'badge badge-red';
+    badge.title = 'Unable to reach backend server';
+    dot.classList.add('offline');
+  } finally {
+    clearTimeout(timer);
   }
 }
 
 checkStatus();
+setInterval(checkStatus, 10000);
 cmdInput.focus();
 </script>
 </body>
