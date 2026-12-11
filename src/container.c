@@ -126,6 +126,10 @@ int main(int argc, char *argv[])
 
     if (WIFEXITED(status)) {
         exit_code = WEXITSTATUS(status);
+    } else if (WIFSIGNALED(status)) {
+        int sig = WTERMSIG(status);
+        fprintf(stderr, "[ERROR] Container process terminated by signal %d\n", sig);
+        exit_code = 128 + sig;
     }
 
 cleanup:
@@ -173,9 +177,9 @@ static int container_main(void *arg)
     execvp(ca->argv[0], ca->argv);
 
     /* execvp only returns on error */
-    fprintf(stderr, "container: %s: %s\n",
-            ca->argv[0], strerror(errno));
-    return EXIT_FAILURE;
+    int exec_errno = errno;
+    fprintf(stderr, "container: %s: %s\n", ca->argv[0], strerror(exec_errno));
+    return (exec_errno == ENOENT) ? 127 : 126;
 }
 
 /* ═══════════════════════════════════════════════════════
