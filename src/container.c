@@ -41,7 +41,7 @@ static int  container_main(void *arg);
 static void setup_filesystem(void);
 static void setup_hostname(void);
 static void print_banner(void);
-static void print_usage(const char *prog);
+static void print_usage(const char *prog, FILE *stream);
 
 /* ═══════════════════════════════════════════════════════
  * main()
@@ -51,15 +51,21 @@ int main(int argc, char *argv[])
 {
     // print_banner();
 
+    /* ── Help flag support ── */
+    if (argc >= 2 && (strcmp(argv[1], "--help") == 0 || strcmp(argv[1], "-h") == 0)) {
+        print_usage(argv[0], stdout);
+        return EXIT_SUCCESS;
+    }
+
     /* ── Argument validation ── */
     if (argc < 3) {
-        print_usage(argv[0]);
+        print_usage(argv[0], stderr);
         return EXIT_FAILURE;
     }
 
     if (strcmp(argv[1], "run") != 0) {
         fprintf(stderr, "[ERROR] Unknown command: %s\n", argv[1]);
-        print_usage(argv[0]);
+        print_usage(argv[0], stderr);
         return EXIT_FAILURE;
     }
 
@@ -215,14 +221,18 @@ static void print_banner(void)
     printf("\n");
 }
 
-static void print_usage(const char *prog)
+static void print_usage(const char *prog, FILE *stream)
 {
-    fprintf(stderr, "Usage:\n");
-    fprintf(stderr, "  sudo %s run <command> [args...]\n\n", prog);
-    fprintf(stderr, "Examples:\n");
-    fprintf(stderr, "  sudo %s run /bin/bash\n", prog);
-    fprintf(stderr, "  sudo %s run /bin/ls\n", prog);
-    fprintf(stderr, "  sudo %s run /bin/echo Hello World\n", prog);
+    fprintf(stream, "BasicContainer — Minimal Docker-like container runtime in C\n\n");
+    fprintf(stream, "Usage:\n");
+    fprintf(stream, "  sudo %s run <command> [args...]\n", prog);
+    fprintf(stream, "  %s --help | -h\n\n", prog);
+    fprintf(stream, "Options:\n");
+    fprintf(stream, "  -h, --help    Show this help message and exit\n\n");
+    fprintf(stream, "Examples:\n");
+    fprintf(stream, "  sudo %s run /bin/bash\n", prog);
+    fprintf(stream, "  sudo %s run /bin/ls -la\n", prog);
+    fprintf(stream, "  sudo %s run /bin/echo Hello World\n", prog);
 }
 // change 1
 // new feature
