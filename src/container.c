@@ -58,13 +58,20 @@ int main(int argc, char *argv[])
     }
 
     /* ── Argument validation ── */
-    if (argc < 3) {
+    if (argc < 2) {
+        fprintf(stderr, "[ERROR] Missing subcommand. Expected 'run' or '--help'.\n\n");
         print_usage(argv[0], stderr);
         return EXIT_FAILURE;
     }
 
     if (strcmp(argv[1], "run") != 0) {
-        fprintf(stderr, "[ERROR] Unknown command: %s\n", argv[1]);
+        fprintf(stderr, "[ERROR] Unknown subcommand '%s'. Expected 'run'.\n\n", argv[1]);
+        print_usage(argv[0], stderr);
+        return EXIT_FAILURE;
+    }
+
+    if (argc < 3 || argv[2][0] == '\0') {
+        fprintf(stderr, "[ERROR] Missing command to execute inside the container.\n\n");
         print_usage(argv[0], stderr);
         return EXIT_FAILURE;
     }
@@ -102,6 +109,9 @@ int main(int argc, char *argv[])
     pid_t child_pid = clone(container_main, stack_top, clone_flags, &child_args);
     if (child_pid < 0) {
         perror("[ERROR] clone() failed");
+        if (errno == EPERM) {
+            fprintf(stderr, "  Hint: Creating Linux namespaces requires root privileges (try 'sudo').\n");
+        }
         free(child_stack);
         return EXIT_FAILURE;
     }
