@@ -79,6 +79,9 @@ header{background:rgba(10,12,16,0.95);border-bottom:1px solid var(--border);back
 .run-btn{padding:8px 18px;background:linear-gradient(135deg,rgba(88,215,250,0.2),rgba(189,92,255,0.2));border:1px solid rgba(88,215,250,0.4);border-radius:8px;color:var(--cyan);font-size:12px;font-weight:700;cursor:pointer;transition:all 0.2s;}
 .run-btn:hover{background:linear-gradient(135deg,rgba(88,215,250,0.35),rgba(189,92,255,0.35));box-shadow:0 0 16px rgba(88,215,250,0.3);}
 .run-btn:active{transform:scale(0.97);}
+.run-btn:disabled{opacity:0.55;cursor:not-allowed;}
+.spinner{display:inline-block;width:10px;height:10px;border:2px solid rgba(88,215,250,0.25);border-top-color:var(--cyan);border-radius:50%;animation:spin 0.7s linear infinite;vertical-align:middle;margin-right:6px;}
+@keyframes spin{to{transform:rotate(360deg);}}
 
 /* ── Sidebar ── */
 .sidebar{display:flex;flex-direction:column;background:var(--bg2);overflow-y:auto;}
@@ -212,6 +215,7 @@ const runBtn     = document.getElementById('runBtn');
 let cmdHistory = [];
 let historyIdx = -1;
 let draftInput = '';
+let isRunning = false;
 
 cmdInput.addEventListener('input', () => {
   if (historyIdx === -1) {
@@ -268,12 +272,16 @@ function printPrompt() {
 }
 
 async function runCommand(forceCmd) {
+  if (isRunning) return;
   const cmd = (forceCmd || cmdInput.value).trim();
   if (!cmd) return;
   
   if (cmd === 'clear') {
     clearTerminal();
-    if(!forceCmd) cmdInput.value = '';
+    if(!forceCmd) {
+      cmdInput.value = '';
+      draftInput = '';
+    }
     return;
   }
 
@@ -284,9 +292,19 @@ async function runCommand(forceCmd) {
   cmdHistory.unshift(cmd);
   historyIdx = -1;
 
+  isRunning = true;
+  runBtn.disabled = true;
+  runBtn.textContent = '⏳ Running…';
+  cmdInput.disabled = true;
+
   printLine('');
   printLine('root@my-container:/# ' + cmd, 'line-prompt');
-  runBtn.disabled = true;
+
+  const loadingLine = document.createElement('div');
+  loadingLine.className = 'line line-info';
+  loadingLine.innerHTML = '<span class="spinner"></span>Executing in container...';
+  termOutput.appendChild(loadingLine);
+  termOutput.scrollTop = termOutput.scrollHeight;
 
   try {
     const res = await fetch('/api/run', {
@@ -294,6 +312,7 @@ async function runCommand(forceCmd) {
       headers: {'Content-Type':'application/json'},
       body: JSON.stringify({ command: cmd })
     });
+    loadingLine.remove();
     const data = await res.json();
 
     if (data.success) {
@@ -310,13 +329,17 @@ async function runCommand(forceCmd) {
       printLine('⏱ Execution time: ' + formatElapsed(data.elapsed), 'line-meta');
     }
   } catch(err) {
+    loadingLine.remove();
     printLine('Network error: ' + err.message, 'line-err');
+  } finally {
+    printLine('');
+    printPrompt();
+    isRunning = false;
+    runBtn.disabled = false;
+    runBtn.textContent = '▶ RUN';
+    cmdInput.disabled = false;
+    cmdInput.focus();
   }
-
-  printLine('');
-  printPrompt();
-  runBtn.disabled = false;
-  cmdInput.focus();
 }
 
 function quickRun(cmd) {
