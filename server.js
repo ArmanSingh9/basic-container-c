@@ -6,15 +6,24 @@
 
 const path = require("path");
 const express = require("express");
-const cors = require("cors");
 const { spawn } = require("child_process");
 
 // Minimal comment: this server runs commands inside the container via the web UI
 
 const app = express();
-app.use(cors());
-app.use(express.json());
-app.use(express.static(__dirname));  // serves index.html, css, etc.
+app.disable("x-powered-by");
+app.use(express.json({ limit: "16kb" }));
+
+app.use((err, req, res, next) => {
+  if (err instanceof SyntaxError && err.status === 400 && "body" in err) {
+    return res.status(400).json({ success: false, output: null, error: "Invalid JSON payload." });
+  }
+  next(err);
+});
+
+app.get("/", (req, res) => {
+  res.sendFile(path.join(__dirname, "index.html"));
+});
 
 // ─── In-memory command history ───────────────────────────────
 const commandHistory = [];
@@ -33,11 +42,36 @@ app.get("/api/status", (req, res) => {
 });
 
 // ─── Run a command ───────────────────────────────────────────
-app.post("/api/run", (req, res) => {
-  const userInput = (req.body.command || "").trim();
+const MAX_CMD_LENGTH = 512;
+const CMD_TIMEOUT_MS = 10000;
 
+app.post("/api/run", (req, res) => {
+  const rawCommand = req.body && req.body.command;
+  if (typeof rawCommand !== "string") {
+    return res.status(400).json({ success: false, output: null, error: "Command must be a string.", command: "" });
+  }
+
+  const userInput = rawCommand.trim();
   if (!userInput) {
-    return res.json({ success: false, output: null, error: "Empty command.", command: userInput });
+    return res.status(400).json({ success: false, output: null, error: "Empty command.", command: userInput });
+  }
+
+  if (userInput.length > MAX_CMD_LENGTH) {
+    return res.status(400).json({
+      success: false,
+      output: null,
+      error: `Command exceeds maximum length of ${MAX_CMD_LENGTH} characters.`,
+      command: userInput.slice(0, 64)
+    });
+  }
+
+  if (/[\x00-\x08\x0b\x0c\x0e-\x1f\x7f]/.test(userInput)) {
+    return res.status(400).json({
+      success: false,
+      output: null,
+      error: "Command contains invalid control characters.",
+      command: ""
+    });
   }
 
   const startTime = Date.now();
@@ -51,23 +85,34 @@ app.post("/api/run", (req, res) => {
 
   let stdout = "";
   let stderr = "";
+  let responded = false;
+  let timedOut = false;
+
+  const timer = setTimeout(() => {
+    timedOut = true;
+    child.kill("SIGKILL");
+  }, CMD_TIMEOUT_MS);
 
   child.stdout.on("data", (d) => { stdout += d.toString(); });
   child.stderr.on("data", (d) => { stderr += d.toString(); });
 
   child.on("close", (code) => {
-    const elapsed = Date.now() - startTime;
-    const success = code === 0;
+    clearTimeout(timer);
+    if (responded) return;
+    responded = true;
 
-    // Filter out internal [HOST] / [CONTAINER] prefix lines for cleaner display if they exist
-    // (though we removed most of them in container.c to keep it clean)
+    const elapsed = Date.now() - startTime;
+    const success = !timedOut && code === 0;
     const cleanOutput = stdout.trim();
+    const errorMsg = timedOut
+      ? `Command timed out after ${CMD_TIMEOUT_MS / 1000}s.`
+      : (stderr.trim() || (success ? null : `Exit code: ${code}`));
 
     const entry = {
       command: userInput,
       success,
-      output: cleanOutput || (stderr ? null : "(no output)"),
-      error: stderr || (success ? null : `Exit code: ${code}`),
+      output: cleanOutput || (errorMsg ? null : "(no output)"),
+      error: errorMsg,
       exitCode: code,
       elapsed,
       timestamp: new Date().toISOString()
@@ -80,15 +125,21 @@ app.post("/api/run", (req, res) => {
   });
 
   child.on("error", (err) => {
+    clearTimeout(timer);
+    if (responded) return;
+    responded = true;
+
     const entry = {
       command: userInput,
       success: false,
       output: null,
       error: `Failed to start process: ${err.message}. Make sure './container' binary exists and you are on Linux.`,
+      elapsed: Date.now() - startTime,
       timestamp: new Date().toISOString()
     };
     commandHistory.unshift(entry);
-    res.json(entry);
+    if (commandHistory.length > MAX_HISTORY) commandHistory.pop();
+    res.status(500).json(entry);
   });
 });
 
@@ -103,13 +154,19 @@ app.delete("/api/history", (req, res) => {
   res.json({ success: true, message: "History cleared." });
 });
 
+// ─── 404 fallback ────────────────────────────────────────────
+app.use((req, res) => {
+  res.status(404).json({ success: false, error: "Not found." });
+});
+
 // ─── Start server ─────────────────────────────────────────────
 const PORT = process.env.PORT || 3000;
-app.listen(PORT, () => {
+const HOST = process.env.HOST || "127.0.0.1";
+app.listen(PORT, HOST, () => {
   console.log(`\n  ╔══════════════════════════════════════════╗`);
   console.log(`  ║   BasicContainer Web API — Node.js       ║`);
   console.log(`  ╚══════════════════════════════════════════╝`);
-  console.log(`\n  🟢 Server running at http://localhost:${PORT}`);
+  console.log(`\n  🟢 Server running at http://${HOST}:${PORT}`);
   console.log(`  📋 API endpoints:`);
   console.log(`       GET  /api/status`);
   console.log(`       POST /api/run      { command: "ls" }`);
