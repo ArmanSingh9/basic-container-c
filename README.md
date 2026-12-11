@@ -1,86 +1,107 @@
-# 🐳 BasicContainer — A Docker-like Container in C
+# 🐳 BasicContainer — A Docker-like Container Runtime in C
 
 > **B.Tech CSE Operating Systems Project**
-> Demonstrates: `clone()`, PID namespaces, UTS namespaces, `chroot()`, process isolation
-
-> Note: This README includes setup and usage instructions for the container runtime.
-
-This project builds a simple container runtime using Linux system calls and connects it to a web-based dashboard where you can run 40 different Linux commands inside the isolated container.
+> Demonstrates Linux `clone()`, PID/UTS/Mount namespaces, `chroot()`, and a Node.js + Express web terminal dashboard.
 
 ---
 
-## 🛠️ Step-by-Step Guide to Run the Project
+## ✨ Features
 
-Because this project uses Linux-specific OS concepts like `clone()` and namespaces, **you cannot run the backend natively on Windows**. You must use WSL (Windows Subsystem for Linux) or a VS Code Dev Container.
+### C Container Runtime (`src/container.c`)
+- **Process & Namespace Isolation**: Uses `clone()` with `CLONE_NEWPID`, `CLONE_NEWUTS`, and `CLONE_NEWNS` to isolate PIDs, hostname (`my-container`), and mount points.
+- **Filesystem Isolation**: Uses `chroot("./rootfs")` and `chdir("/")` to restrict the container to its own mini root filesystem, and mounts `/proc` inside the container.
+- **CLI Support & Validation**: Supports `--help` / `-h`, validates subcommands and arguments with clear error messages, and hints when root (`sudo`) is required.
+- **Resource & Exit Handling**: Centralizes stack cleanup, retries `waitpid()` on `EINTR`, reports `128 + signal` when terminated by a signal, and returns standard `127`/`126` codes on `execvp()` failures.
 
-Assuming you have WSL installed on your Windows machine, follow these steps exactly:
+### Web Dashboard & Backend (`server.js`, `index.html`)
+- **Interactive Dark Terminal**: Execute commands from the browser with quick-action buttons, execution time display (`elapsed` ms/s), and a one-click **Copy** output button.
+- **Smart Input & History**: Navigate command history with `ArrowUp` / `ArrowDown` while preserving unfinished draft input, plus a loading spinner that prevents duplicate submissions.
+- **Live Server Status**: Periodically polls `/api/status` every 10 seconds to show real-time connection state.
+- **Responsive Layout**: Adapts cleanly to desktop, tablet, and mobile viewports.
 
-### Step 1: Open a WSL Terminal
-Do not use the standard Windows PowerShell. Open a WSL terminal. You can do this by running `wsl` in PowerShell, or by opening a new "Ubuntu" (or your WSL distro) tab in Windows Terminal.
+---
 
-Navigate to your project directory:
-```bash
-# Example (adjust the path to where your project is)
-cd /mnt/c/Users/arman/Downloads/basic-container-c
+## 🏗️ Architecture
+
+```text
+Browser (index.html)
+   │  HTTP (127.0.0.1:3000)
+   ▼
+Node.js + Express (server.js)
+   │  spawn("sudo", ["./container", "run", "/bin/bash", "-c", "<command>"])
+   ▼
+C Runtime (./container)
+   ├── malloc(1 MB child stack)
+   ├── clone(CLONE_NEWPID | CLONE_NEWUTS | CLONE_NEWNS | SIGCHLD)
+   │      ├── sethostname("my-container")
+   │      ├── chroot("./rootfs") + chdir("/")
+   │      ├── mount("proc", "/proc", "proc", 0, NULL)
+   │      └── execvp("/bin/bash", ...)
+   └── waitpid() → returns exit code or 128 + signal
 ```
 
-### Step 2: Compile the C Program
-Compile the `container.c` binary by running `make`.
+---
+
+## 🛠️ Installation & Usage
+
+> **Note:** Because this project uses Linux-specific system calls (`clone()`, namespaces, `chroot()`, `mount()`), it **must be run on Linux or WSL2** (Windows Subsystem for Linux). It cannot run natively on Windows.
+
+### 1. Compile the C Container Binary
 ```bash
 make
 ```
-*Expected Output:*
-`[BUILD] Done! Binary: ./container`
+You can test the CLI help output immediately:
+```bash
+./container --help
+```
 
-### Step 3: Create the Container Filesystem
-The container needs its own isolated mini-filesystem (`rootfs`). The setup script copies all 40 required commands (like `ls`, `cat`, `grep`) and their dependencies into this folder.
-
-Run the setup script with `sudo` (since setting up device nodes and mounting `/proc` requires root privileges):
+### 2. Build the Mini Root Filesystem (`./rootfs`)
+Copies the required binaries and shared libraries (`ldd`) into `./rootfs` and mounts `/proc`:
 ```bash
 sudo bash setup_rootfs.sh
+# or: make setup-rootfs
 ```
-*Expected Output:*
-You will see steps `[1]` through `[5]` completing successfully.
 
-### Step 4: Install Node.js Dependencies
-The web dashboard relies on Node.js and Express. Install the required packages:
+### 3. Install Node.js Dependencies & Start the Server
 ```bash
 npm install
-```
-
-### Step 5: Start the Web Server
-Start the Node.js server to bridge the web dashboard to the C container.
-```bash
 node server.js
 ```
-*Expected Output:*
-```
-  🟢 Server running at http://localhost:3000
-```
+The server binds to `http://127.0.0.1:3000` by default.
 
-### Step 6: Open the Dashboard
-Open your web browser (Chrome, Edge, etc.) on Windows and go to:
-**👉 http://localhost:3000**
-
-You can now type commands like `ls -la`, `whoami`, `ps`, and `df` into the terminal UI!
-
----
-
-## 💡 Troubleshooting
-
-- **Error: `EADDRINUSE: address already in use :::3000`**
-  This means the Node server is already running in the background. You can just open `http://localhost:3000`. If you want to stop the background process, close your terminals or run `killall node` in WSL.
-- **Error: `sudo ./container: command not found`**
-  You forgot to run `make` (Step 2) to compile the C binary.
-- **Error: `chroot() failed`**
-  You forgot to run `sudo bash setup_rootfs.sh` (Step 3).
+### 4. Open the Dashboard or Use the CLI
+- **Web Dashboard**: Open `http://127.0.0.1:3000` (or `http://localhost:3000`) in your browser.
+- **Direct CLI**:
+  ```bash
+  sudo ./container run /bin/bash
+  sudo ./container run /bin/ls -la
+  ```
 
 ---
 
-## 🧠 OS Concepts Demonstrated
-1. **`clone()`**: Creates the container process. Unlike `fork()`, we pass flags to create new namespaces.
-2. **PID Namespace (`CLONE_NEWPID`)**: The process inside the container sees itself as PID 1.
-3. **UTS Namespace (`CLONE_NEWUTS`)**: The container gets its own isolated hostname (`my-container`).
-4. **Filesystem Isolation (`chroot()`)**: The container is restricted to the `./rootfs` directory. It cannot access the host's real root filesystem.
-Update 1
-Another update
+## ⚙️ Supported Commands
+
+`setup_rootfs.sh` copies 37 standalone binaries plus `bash` built-ins (`cd`, `history`) into `./rootfs`:
+
+- **Navigation & Files**: `pwd`, `ls`, `cd`, `mkdir`, `rmdir`, `touch`, `rm`, `cp`, `mv`, `cat`, `chmod`, `find`
+- **Text & Processing**: `echo`, `head`, `tail`, `wc`, `sort`, `uniq`, `grep`, `yes`
+- **System & Environment**: `whoami`, `id`, `hostname`, `uname`, `date`, `cal`, `uptime`, `ps`, `df`, `du`, `env`, `printenv`, `which`, `dirname`, `basename`, `sleep`, `clear`, `history`
+
+*(Note: `index.html` lists these in its sidebar; `bash` handles built-ins such as `cd` and `history`.)*
+
+---
+
+## ⚠️ Limitations
+
+- **Linux-only**: Relies on Linux namespaces and `chroot()`.
+- **Stateless Web Commands**: Each `/api/run` call spawns a fresh `./container` invocation, so `cd` or environment changes do not persist across separate web commands.
+- **No Resource Limits or Network Isolation**: Does not implement `cgroups` (CPU/memory limits), `CLONE_NEWNET` (network namespace), or `CLONE_NEWUSER` (unprivileged user namespaces).
+- **10-Second Web Timeout**: Commands run through `/api/run` are terminated after 10 seconds to prevent hanging requests (e.g., `yes`).
+
+---
+
+## 🔒 Security Considerations
+
+- **Educational Project**: Designed for learning OS concepts and college project demonstrations—not for running untrusted workloads in production.
+- **Root Privileges**: `./container` requires `sudo` to create namespaces, `chroot()`, and mount `/proc`, and uses `chroot()` rather than `pivot_root()` with capability dropping.
+- **Localhost-Only Backend**: `server.js` binds to `127.0.0.1` by default, disables `cors()`, serves only `index.html` at `/` (preventing static access to `server.js`, `src/`, or `.git/`), and validates command length (max 512 chars) and control characters.
