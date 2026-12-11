@@ -204,17 +204,38 @@ const cmdInput   = document.getElementById('cmdInput');
 const runBtn     = document.getElementById('runBtn');
 let cmdHistory = [];
 let historyIdx = -1;
+let draftInput = '';
+
+cmdInput.addEventListener('input', () => {
+  if (historyIdx === -1) {
+    draftInput = cmdInput.value;
+  }
+});
 
 cmdInput.addEventListener('keydown', e => {
   if (e.key === 'Enter') { e.preventDefault(); runCommand(); }
   if (e.key === 'ArrowUp') {
     e.preventDefault();
-    if (historyIdx < cmdHistory.length - 1) { historyIdx++; cmdInput.value = cmdHistory[historyIdx]; }
+    if (cmdHistory.length === 0) return;
+    if (historyIdx === -1) {
+      draftInput = cmdInput.value;
+      historyIdx = 0;
+    } else if (historyIdx < cmdHistory.length - 1) {
+      historyIdx++;
+    }
+    cmdInput.value = cmdHistory[historyIdx];
+    cmdInput.setSelectionRange(cmdInput.value.length, cmdInput.value.length);
   }
   if (e.key === 'ArrowDown') {
     e.preventDefault();
-    if (historyIdx > 0) { historyIdx--; cmdInput.value = cmdHistory[historyIdx]; }
-    else { historyIdx = -1; cmdInput.value = ''; }
+    if (historyIdx > 0) {
+      historyIdx--;
+      cmdInput.value = cmdHistory[historyIdx];
+    } else if (historyIdx === 0) {
+      historyIdx = -1;
+      cmdInput.value = draftInput;
+    }
+    cmdInput.setSelectionRange(cmdInput.value.length, cmdInput.value.length);
   }
 });
 
@@ -249,7 +270,10 @@ async function runCommand(forceCmd) {
     return;
   }
 
-  if (!forceCmd) cmdInput.value = '';
+  if (!forceCmd) {
+    cmdInput.value = '';
+    draftInput = '';
+  }
   cmdHistory.unshift(cmd);
   historyIdx = -1;
 
