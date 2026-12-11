@@ -38,8 +38,8 @@ typedef struct {
 
 /* ─── Forward declarations ───────────────────────────── */
 static int  container_main(void *arg);
-static void setup_filesystem(void);
-static void setup_hostname(void);
+static int  setup_filesystem(void);
+static int  setup_hostname(void);
 static void print_banner(void);
 static void print_usage(const char *prog, FILE *stream);
 
@@ -81,6 +81,8 @@ int main(int argc, char *argv[])
     child_args.argv = &argv[2];   /* e.g. ["/bin/bash", NULL] */
     child_args.argc = argc - 2;
 
+    int exit_code = EXIT_FAILURE;
+
     /* ── Allocate stack for child (clone needs its own stack) ── */
     char *child_stack = malloc(STACK_SIZE);
     if (!child_stack) {
@@ -90,11 +92,6 @@ int main(int argc, char *argv[])
 
     /* Stack grows downward on x86; pass the TOP of the buffer */
     char *stack_top = child_stack + STACK_SIZE;
-
-    // printf("[HOST]  Starting container...\n");
-    // printf("[HOST]  Command: %s\n", argv[2]);
-    // printf("[HOST]  Rootfs:  %s\n", ROOTFS_PATH);
-    // printf("─────────────────────────────────────────\n");
 
     /*
      * ── clone() — the heart of containers ──
@@ -112,33 +109,29 @@ int main(int argc, char *argv[])
         if (errno == EPERM) {
             fprintf(stderr, "  Hint: Creating Linux namespaces requires root privileges (try 'sudo').\n");
         }
-        free(child_stack);
-        return EXIT_FAILURE;
+        goto cleanup;
     }
 
-    // printf("[HOST]  Container started with host-PID: %d\n", child_pid);
-
-    /* ── Wait for container to finish ── */
+    /* ── Wait for container to finish (retry if interrupted by a signal) ── */
     int status;
-    if (waitpid(child_pid, &status, 0) < 0) {
+    pid_t waited;
+    do {
+        waited = waitpid(child_pid, &status, 0);
+    } while (waited < 0 && errno == EINTR);
+
+    if (waited < 0) {
         perror("[ERROR] waitpid failed");
-        free(child_stack);
-        return EXIT_FAILURE;
+        goto cleanup;
     }
 
-    // printf("─────────────────────────────────────────\n");
-    // if (WIFEXITED(status)) {
-    //     printf("[HOST]  Container exited with code: %d\n", WEXITSTATUS(status));
-    // } else if (WIFSIGNALED(status)) {
-    //     printf("[HOST]  Container killed by signal: %d\n", WTERMSIG(status));
-    // }
-
-    free(child_stack);
-    
     if (WIFEXITED(status)) {
-        return WEXITSTATUS(status);
+        exit_code = WEXITSTATUS(status);
     }
-    return EXIT_FAILURE;
+
+cleanup:
+    free(child_stack);
+    child_stack = NULL;
+    return exit_code;
 }
 
 /* ═══════════════════════════════════════════════════════
@@ -153,10 +146,14 @@ static int container_main(void *arg)
     // printf("[CONTAINER] PID inside container: %d\n", getpid());
 
     /* Step 1: Set hostname in our isolated UTS namespace */
-    setup_hostname();
+    if (setup_hostname() != 0) {
+        return EXIT_FAILURE;
+    }
 
     /* Step 2: Change root filesystem to our mini rootfs */
-    setup_filesystem();
+    if (setup_filesystem() != 0) {
+        return EXIT_FAILURE;
+    }
 
     /* Step 3: Mount proc inside the new mount/pid namespace so ps works */
     if (mount("proc", "/proc", "proc", 0, NULL) != 0) {
@@ -185,23 +182,23 @@ static int container_main(void *arg)
  * setup_filesystem()
  * Uses chroot() to isolate the container to ./rootfs
  * ═══════════════════════════════════════════════════════ */
-static void setup_filesystem(void)
+static int setup_filesystem(void)
 {
     /* chroot() changes what "/" means for this process and its children */
     if (chroot(ROOTFS_PATH) != 0) {
         perror("[CONTAINER ERROR] chroot() failed");
         fprintf(stderr, "  Hint: Did you run 'make setup-rootfs' first?\n");
         fprintf(stderr, "  Hint: Are you running as root (sudo)?\n");
-        exit(EXIT_FAILURE);
+        return -1;
     }
 
     /* After chroot, we must also change our working directory to the new "/" */
     if (chdir("/") != 0) {
         perror("[CONTAINER ERROR] chdir('/') after chroot failed");
-        exit(EXIT_FAILURE);
+        return -1;
     }
 
-    // printf("[CONTAINER] Filesystem isolated to: %s\n", ROOTFS_PATH);
+    return 0;
 }
 
 /* ═══════════════════════════════════════════════════════
@@ -209,13 +206,13 @@ static void setup_filesystem(void)
  * Uses sethostname() inside the new UTS namespace.
  * The host's hostname is NOT affected.
  * ═══════════════════════════════════════════════════════ */
-static void setup_hostname(void)
+static int setup_hostname(void)
 {
     if (sethostname(CONTAINER_HOSTNAME, strlen(CONTAINER_HOSTNAME)) != 0) {
         perror("[CONTAINER ERROR] sethostname() failed");
-        exit(EXIT_FAILURE);
+        return -1;
     }
-    // printf("[CONTAINER] Hostname set to: %s\n", CONTAINER_HOSTNAME);
+    return 0;
 }
 
 /* ═══════════════════════════════════════════════════════
