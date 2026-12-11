@@ -103,6 +103,27 @@ header{background:rgba(10,12,16,0.95);border-bottom:1px solid var(--border);back
 .info-card{background:var(--bg3);border:1px solid var(--border);border-radius:10px;padding:12px;}
 .info-card-label{font-size:10px;color:var(--muted);margin-bottom:4px;}
 .info-card-value{font-size:12px;font-weight:700;font-family:'JetBrains Mono',monospace;color:var(--cyan);}
+
+/* ── Responsive ── */
+@media (max-width: 900px){
+  body{height:auto;min-height:100vh;overflow-y:auto;overflow-x:hidden;}
+  .app{height:auto;min-height:100vh;}
+  header{padding:12px 18px;height:auto;flex-wrap:wrap;gap:10px;}
+  .main{grid-template-columns:1fr;height:auto;overflow:visible;}
+  .terminal-panel{height:65vh;min-height:420px;border-right:none;border-bottom:1px solid var(--border);}
+  .sidebar{overflow-y:visible;}
+}
+@media (max-width: 600px){
+  header{padding:10px 14px;}
+  .header-badges .badge-cyan{display:none;}
+  .panel-header{padding:12px 14px;gap:8px;}
+  .panel-actions span{display:none;}
+  .terminal-output{padding:14px;font-size:12px;}
+  .terminal-input-row{padding:12px 14px;gap:8px;flex-wrap:wrap;}
+  .prompt-label{font-size:12px;}
+  .cmd-input{min-width:0;font-size:12px;}
+  .run-btn{padding:7px 14px;font-size:11px;}
+}
 </style>
 </head>
 <body>
