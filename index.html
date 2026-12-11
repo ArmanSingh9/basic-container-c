@@ -57,6 +57,7 @@ header{background:rgba(10,12,16,0.95);border-bottom:1px solid var(--border);back
 .line-out{color:var(--green);}
 .line-err{color:var(--red);}
 .line-info{color:var(--muted);}
+.line-meta{color:var(--muted2);font-size:11px;margin-top:2px;}
 .line-banner{color:var(--purple);}
 .line-sep{color:var(--border2);}
 .cursor{display:inline-block;width:8px;height:14px;background:var(--cyan);animation:blink 1s step-end infinite;vertical-align:text-bottom;margin-left:2px;}
@@ -226,6 +227,10 @@ function printLine(text, cls='line-info') {
   termOutput.appendChild(d);
 }
 
+function formatElapsed(ms) {
+  return ms < 1000 ? ms + ' ms' : (ms / 1000).toFixed(2) + ' s';
+}
+
 function printPrompt() {
   const d = document.createElement('div');
   d.className = 'line line-prompt';
@@ -268,6 +273,10 @@ async function runCommand(forceCmd) {
       }
     } else {
       printLine('Error: ' + (data.error || 'Unknown error'), 'line-err');
+    }
+
+    if (typeof data.elapsed === 'number') {
+      printLine('⏱ Execution time: ' + formatElapsed(data.elapsed), 'line-meta');
     }
   } catch(err) {
     printLine('Network error: ' + err.message, 'line-err');
